@@ -1,0 +1,459 @@
+
+import React, { useState, useEffect } from 'react';
+import { Sparkles, FileUp, Briefcase, FileText, Loader2, AlertCircle, RefreshCw, X, UploadCloud, CheckCircle2, Plus, ArrowLeft, Moon, Sun, Languages } from 'lucide-react';
+import { AppState, FileData, CVTemplate, Theme, Language } from './types';
+import { generateCV, generateProfessionalPhoto } from './services/geminiService';
+import { PhotoUpload } from './components/PhotoUpload';
+import { CVPreview } from './components/CVPreview';
+import { getTranslation } from './translations';
+
+const App: React.FC = () => {
+  const [state, setState] = useState<AppState>({
+    cvFile: null,
+    vacancyFiles: [],
+    profileText: '',
+    jobText: '',
+    photoUrl: null,
+    cvData: null,
+    loading: false,
+    isPhotoGenerating: false,
+    error: null,
+    selectedTemplate: 'dashboard',
+    theme: 'light',
+    language: 'ka',
+    cvLanguage: 'ka',
+  });
+
+  const t = getTranslation(state.language);
+
+  useEffect(() => {
+    if (state.theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [state.theme]);
+
+  const toggleTheme = () => {
+    setState(prev => ({ ...prev, theme: prev.theme === 'light' ? 'dark' : 'light' }));
+  };
+
+  const toggleLanguage = () => {
+    setState(prev => ({ ...prev, language: prev.language === 'ka' ? 'en' : 'ka' }));
+  };
+
+  const handlePhotoUpload = async (url: string | null) => {
+    if (!url) {
+      setState(prev => ({ ...prev, photoUrl: null }));
+      return;
+    }
+
+    // Identify mime type from base64 string
+    const mimeMatch = url.match(/^data:(image\/[a-z]+);base64,/);
+    const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    
+    setState(prev => ({ ...prev, isPhotoGenerating: true, error: null }));
+    
+    try {
+      const professionalPhotoUrl = await generateProfessionalPhoto(url, mimeType, state.language);
+      setState(prev => ({ ...prev, photoUrl: professionalPhotoUrl, isPhotoGenerating: false }));
+    } catch (err: any) {
+      console.error("Photo generation failed", err);
+      setState(prev => ({ 
+        ...prev, 
+        photoUrl: url, // Fallback to original if generation fails
+        isPhotoGenerating: false, 
+        error: t.photoError 
+      }));
+    }
+  };
+
+  const handleCVUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setState(prev => ({
+          ...prev,
+          cvFile: {
+            data: reader.result as string,
+            mimeType: file.type,
+            name: file.name
+          }
+        }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleVacancyUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      const newFilesPromises = Array.from(files).map((file: File) => {
+        return new Promise<FileData>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            resolve({
+              data: reader.result as string,
+              mimeType: file.type,
+              name: file.name
+            });
+          };
+          reader.readAsDataURL(file);
+        });
+      });
+
+      const newFileDataObjects = await Promise.all(newFilesPromises);
+      setState(prev => ({
+        ...prev,
+        vacancyFiles: [...prev.vacancyFiles, ...newFileDataObjects]
+      }));
+    }
+  };
+
+  const removeCVFile = () => {
+    setState(prev => ({ ...prev, cvFile: null }));
+  };
+
+  const removeVacancyFile = (index: number) => {
+    setState(prev => ({
+      ...prev,
+      vacancyFiles: prev.vacancyFiles.filter((_, i) => i !== index)
+    }));
+  };
+
+  const handleGenerate = async () => {
+    if (!state.cvFile && !state.profileText) {
+      setState(prev => ({ ...prev, error: t.errorCV }));
+      return;
+    }
+    if (state.vacancyFiles.length === 0 && !state.jobText) {
+      setState(prev => ({ ...prev, error: t.errorVacancy }));
+      return;
+    }
+
+    setState(prev => ({ ...prev, loading: true, error: null }));
+
+    try {
+      console.log("Starting CV generation...");
+      const result = await generateCV(state.profileText, state.jobText, state.cvFile, state.vacancyFiles, state.cvLanguage);
+      console.log("CV generation successful", result);
+      setState(prev => ({ ...prev, cvData: result }));
+      // Scroll to top
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err: any) {
+      console.error("CV generation error:", err);
+      setState(prev => ({ ...prev, error: err.message || t.generalError }));
+    } finally {
+      setState(prev => ({ ...prev, loading: false }));
+    }
+  };
+
+  const handleReset = () => {
+    setState({
+      cvFile: null,
+      vacancyFiles: [],
+      profileText: '',
+      jobText: '',
+      photoUrl: null,
+      cvData: null,
+      loading: false,
+      isPhotoGenerating: false,
+      error: null,
+      selectedTemplate: 'dashboard',
+      theme: state.theme,
+      language: state.language,
+      cvLanguage: state.cvLanguage,
+    });
+  };
+
+  const handleTryDemo = () => {
+    setState(prev => ({
+      ...prev,
+      profileText: `Experienced Full Stack Developer with 5+ years in React, Node.js, and TypeScript. 
+Built several production-grade web applications. 
+Strong knowledge of AWS, Docker, and CI/CD. 
+Education: BS in Computer Science from Tech University.`,
+      jobText: `Senior Full Stack Developer
+Requirements:
+- 5+ years React and Node.js
+- TypeScript expertise
+- Cloud experience (AWS/Azure)
+- Strong architecture skills`,
+      cvLanguage: prev.language,
+    }));
+  };
+
+  return (
+    <div className="min-h-screen bg-[#f9f8ff] dark:bg-[#06040d] selection:bg-violet-500/30 selection:text-violet-200 transition-colors duration-500 relative overflow-hidden">
+      {/* Decorative Blobs */}
+      <div className="absolute top-0 left-0 w-full h-full pointer-events-none overflow-hidden no-print">
+        <div className="absolute -top-[10%] -left-[10%] w-[60%] h-[60%] bg-violet-400/10 dark:bg-violet-600/10 rounded-full blur-[120px] animate-pulse"></div>
+        <div className="absolute top-[10%] -right-[10%] w-[40%] h-[40%] bg-fuchsia-400/10 dark:bg-fuchsia-600/5 rounded-full blur-[100px]"></div>
+        <div className="absolute bottom-[0%] left-[10%] w-[50%] h-[50%] bg-indigo-400/10 dark:bg-violet-900/10 rounded-full blur-[150px]"></div>
+      </div>
+
+      <nav className="bg-white/70 dark:bg-[#06040d]/70 backdrop-blur-3xl border-b border-slate-200/50 dark:border-violet-900/20 sticky top-0 z-[100] no-print">
+        <div className="max-w-7xl mx-auto px-8 h-20 flex items-center justify-between">
+          <div className="flex items-center gap-5 group cursor-pointer">
+            <div className="relative">
+              <div className="absolute -inset-2 bg-violet-600/20 blur-2xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-700"></div>
+              <div className="relative w-12 h-12 flex items-center justify-center">
+                <svg viewBox="0 0 24 24" className="w-10 h-10 group-hover:scale-110 group-hover:rotate-6 transition-all duration-500 ease-out" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  {/* The "Match" Geometry - Two interlocking paths representing connection */}
+                  <path 
+                    d="M4 16V7C4 5.89543 4.89543 5 6 5H12" 
+                    stroke="currentColor" 
+                    className="text-violet-600 dark:text-violet-500"
+                    strokeWidth="2.5" 
+                    strokeLinecap="round" 
+                  />
+                  <path 
+                    d="M12 19H18C19.1046 19 20 18.1046 20 17V8" 
+                    stroke="currentColor" 
+                    className="text-fuchsia-600 dark:text-fuchsia-500"
+                    strokeWidth="2.5" 
+                    strokeLinecap="round" 
+                  />
+                  <rect 
+                    x="9" y="9" width="6" height="6" rx="1.5" 
+                    className="fill-white dark:fill-violet-400/20 stroke-violet-600 dark:stroke-violet-400" 
+                    strokeWidth="2"
+                  />
+                  {/* The "AI Match" Sparkle */}
+                  <circle cx="18" cy="6" r="2.5" className="fill-fuchsia-500 animate-pulse" />
+                </svg>
+              </div>
+            </div>
+            <div className="flex flex-col">
+              <span className="font-black text-2xl tracking-[-0.05em] text-slate-900 dark:text-white uppercase leading-none">
+                Match<span className="text-violet-500">ly</span>
+              </span>
+              <span className="text-[7px] font-black uppercase tracking-[0.5em] text-slate-400 dark:text-violet-400/50 mt-1">
+                Strategic Career Matchmaker
+              </span>
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-4">
+            <button
+              onClick={toggleLanguage}
+              className="p-2.5 text-slate-500 hover:text-violet-600 dark:text-slate-400 dark:hover:text-violet-400 transition-colors flex items-center gap-2 font-bold text-xs uppercase"
+            >
+              <Languages size={18} />
+              {state.language === 'ka' ? 'EN' : 'KA'}
+            </button>
+            
+            <button
+              onClick={toggleTheme}
+              className="p-2.5 text-slate-500 hover:text-violet-600 dark:text-slate-400 dark:hover:text-violet-400 transition-colors"
+            >
+              {state.theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+            </button>
+
+            {!state.cvData ? (
+              <button 
+                onClick={handleTryDemo}
+                className="px-4 py-2.5 bg-violet-50 dark:bg-violet-900/20 text-violet-600 dark:text-violet-400 rounded-xl flex items-center gap-2 font-black text-[10px] transition-all uppercase tracking-widest border border-violet-100 dark:border-violet-800"
+              >
+                <Sparkles size={14} />
+                {t.tryDemo}
+              </button>
+            ) : (
+              <button 
+                onClick={handleReset}
+                className="px-6 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl flex items-center gap-2 font-black text-xs transition-all uppercase tracking-widest"
+              >
+                <RefreshCw size={14} />
+                {t.newCV}
+              </button>
+            )}
+          </div>
+        </div>
+      </nav>
+
+      <main className="w-full">
+        {!state.cvData ? (
+          <div className="max-w-7xl mx-auto px-8 pt-16 pb-32 grid grid-cols-1 lg:grid-cols-12 gap-16 items-start">
+            <div className="lg:col-span-7 space-y-12">
+              <div className="space-y-6">
+                <h1 className="text-6xl md:text-7xl font-black text-slate-900 dark:text-white tracking-tighter leading-[0.85] bg-clip-text dark:text-transparent dark:bg-gradient-to-r dark:from-white dark:via-white dark:to-violet-400">
+                   {state.language === 'ka' ? 'შექმენი შენი' : 'Create Your'} <br/>
+                   <span className="text-violet-600 dark:text-violet-500">{state.language === 'ka' ? 'იდეალური CV' : 'Perfect CV'}</span>
+                </h1>
+                <p className="text-slate-500 dark:text-slate-400 text-xl font-medium max-w-xl leading-relaxed">
+                  {t.heroSubtitle}
+                </p>
+              </div>
+
+              <div className="bg-white/50 dark:bg-[#0d0b1a]/80 backdrop-blur-xl rounded-[3rem] shadow-[0_32px_64px_-16px_rgba(0,0,0,0.08)] dark:shadow-none p-10 border border-slate-100 dark:border-violet-500/20 space-y-10 relative overflow-hidden group/card">
+                <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-violet-500/20 to-transparent"></div>
+                {/* CV Section */}
+                <div className="space-y-4">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.3em] flex items-center gap-3">
+                    <FileText size={16} className="text-violet-500" />
+                    {t.yourExperience}
+                  </label>
+                  
+                  {!state.cvFile ? (
+                    <label className="group flex flex-col items-center justify-center w-full h-40 border-2 border-dashed border-slate-200 dark:border-violet-900/30 rounded-[2rem] cursor-pointer hover:border-violet-400 dark:hover:border-violet-500 hover:bg-violet-50 dark:hover:bg-violet-500/5 transition-all">
+                      <div className="flex flex-col items-center justify-center text-slate-400 group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors">
+                        <UploadCloud className="w-10 h-10 mb-3" />
+                        <p className="text-sm font-black uppercase tracking-widest">{t.uploadCV}</p>
+                      </div>
+                      <input type="file" className="hidden" accept=".pdf,image/*,.txt" onChange={handleCVUpload} />
+                    </label>
+                  ) : (
+                    <div className="flex items-center justify-between p-6 bg-violet-50 dark:bg-violet-900/20 border border-violet-100 dark:border-violet-800 rounded-[1.5rem] animate-in fade-in zoom-in-95">
+                      <div className="flex items-center gap-4">
+                        <div className="w-10 h-10 bg-violet-600 rounded-xl flex items-center justify-center text-white">
+                          <CheckCircle2 size={20} />
+                        </div>
+                        <span className="text-sm font-black text-slate-800 dark:text-white truncate max-w-[200px] uppercase tracking-tight">{state.cvFile.name}</span>
+                      </div>
+                      <button onClick={removeCVFile} className="w-10 h-10 flex items-center justify-center text-slate-400 dark:text-slate-500 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-all"><X size={20} /></button>
+                    </div>
+                  )}
+                  <textarea
+                    placeholder={t.pasteText}
+                    rows={3}
+                    className="w-full p-6 bg-slate-50 dark:bg-[#06040d]/50 text-slate-900 dark:text-white border border-slate-200 dark:border-violet-500/20 rounded-[1.5rem] focus:ring-4 focus:ring-violet-500/20 focus:border-violet-500 outline-none transition-all resize-none text-sm font-bold placeholder:text-slate-300 dark:placeholder:text-slate-600 backdrop-blur-sm"
+                    value={state.profileText}
+                    onChange={e => setState(prev => ({ ...prev, profileText: e.target.value }))}
+                  />
+                </div>
+
+                {/* Vacancy Section */}
+                <div className="space-y-4">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.3em] flex items-center gap-3">
+                    <Briefcase size={16} className="text-violet-500" />
+                    {t.vacancyDetails}
+                  </label>
+                  <div className="grid grid-cols-1 gap-4">
+                    {state.vacancyFiles.map((file, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-5 bg-violet-50 dark:bg-violet-900/20 border border-violet-100 dark:border-violet-800 rounded-[1.5rem] animate-in fade-in slide-in-from-left-4">
+                        <div className="flex items-center gap-4">
+                          <CheckCircle2 className="text-violet-600 dark:text-violet-400" size={20} />
+                          <span className="text-sm font-black text-slate-700 dark:text-slate-300 truncate max-w-[250px] uppercase tracking-tight">{file.name}</span>
+                        </div>
+                        <button onClick={() => removeVacancyFile(idx)} className="text-slate-400 dark:text-slate-500 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10"><X size={20} /></button>
+                      </div>
+                    ))}
+                    <label className="group flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-slate-200 dark:border-violet-900/30 rounded-[1.5rem] cursor-pointer hover:border-violet-400 dark:hover:border-violet-500 hover:bg-violet-50 dark:hover:bg-violet-500/5 transition-all">
+                      <div className="flex items-center gap-3 text-slate-400 dark:text-slate-500 group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors">
+                        <Plus size={24} />
+                        <span className="text-sm font-black uppercase tracking-widest">{t.addVacancy}</span>
+                      </div>
+                      <input type="file" multiple className="hidden" accept=".pdf,image/*,.txt" onChange={handleVacancyUpload} />
+                    </label>
+                  </div>
+                  <textarea
+                    placeholder={t.pasteText}
+                    rows={3}
+                    className="w-full p-6 bg-slate-50 dark:bg-[#06040d]/50 text-slate-900 dark:text-white border border-slate-200 dark:border-violet-500/20 rounded-[1.5rem] focus:ring-4 focus:ring-violet-500/20 focus:border-violet-500 outline-none transition-all resize-none text-sm font-bold placeholder:text-slate-300 dark:placeholder:text-slate-600 backdrop-blur-sm"
+                    value={state.jobText}
+                    onChange={e => setState(prev => ({ ...prev, jobText: e.target.value }))}
+                  />
+                </div>
+
+                {/* CV Language Selection */}
+                <div className="space-y-4">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-[0.3em] flex items-center gap-3">
+                    <Languages size={16} className="text-violet-500" />
+                    {t.cvLanguageLabel}
+                  </label>
+                  <div className="flex gap-4">
+                    <button
+                      onClick={() => setState(prev => ({ ...prev, cvLanguage: 'ka' }))}
+                      className={`flex-1 py-4 rounded-2xl font-black text-sm uppercase tracking-wider transition-all border-2 ${state.cvLanguage === 'ka' ? 'bg-violet-600 border-violet-600 text-white shadow-lg' : 'bg-white dark:bg-[#1a1825] border-slate-100 dark:border-violet-900/20 text-slate-400 hover:border-violet-200'}`}
+                    >
+                      {t.cvLanguageKa}
+                    </button>
+                    <button
+                      onClick={() => setState(prev => ({ ...prev, cvLanguage: 'en' }))}
+                      className={`flex-1 py-4 rounded-2xl font-black text-sm uppercase tracking-wider transition-all border-2 ${state.cvLanguage === 'en' ? 'bg-violet-600 border-violet-600 text-white shadow-lg' : 'bg-white dark:bg-[#1a1825] border-slate-100 dark:border-violet-900/20 text-slate-400 hover:border-violet-200'}`}
+                    >
+                      {t.cvLanguageEn}
+                    </button>
+                  </div>
+                </div>
+
+                {state.error && (
+                  <div className="flex items-center gap-4 p-6 bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/30 rounded-[1.5rem] text-red-600 dark:text-red-400 text-sm font-black animate-in shake">
+                    <AlertCircle size={20} />
+                    {state.error}
+                  </div>
+                )}
+
+                <button
+                  onClick={handleGenerate}
+                  disabled={state.loading}
+                  className="w-full bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 disabled:from-violet-400 disabled:to-fuchsia-400 text-white py-6 rounded-3xl font-black text-xl flex items-center justify-center gap-4 transition-all shadow-2xl shadow-violet-500/30 dark:shadow-violet-900/40 active:scale-[0.98] uppercase tracking-tighter group overflow-hidden relative"
+                >
+                  <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-500"></div>
+                  <div className="relative z-10 flex items-center gap-4">
+                    {state.loading ? (
+                      <>
+                        <Loader2 className="animate-spin" />
+                        {t.loading}
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles size={24} className="group-hover:rotate-12 transition-transform" />
+                        {t.generate}
+                      </>
+                    )}
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 lg:sticky lg:top-36 group/photo">
+              <div className="bg-[#0d0b1a]/90 backdrop-blur-2xl rounded-[3rem] p-12 text-white shadow-2xl relative overflow-hidden border border-violet-500/20 group-hover/photo:border-violet-500/40 transition-colors duration-500">
+                <div className="relative z-10 space-y-10">
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-3">
+                       <div className="w-8 h-1 bg-violet-500 rounded-full"></div>
+                       <h3 className="text-3xl font-black uppercase tracking-tight italic">{t.photoTitle}</h3>
+                    </div>
+                    <p className="text-slate-400 text-sm font-bold leading-relaxed">{t.photoDescription}</p>
+                  </div>
+                  <PhotoUpload 
+                    photo={state.photoUrl} 
+                    onPhotoChange={handlePhotoUpload} 
+                    isLoading={state.isPhotoGenerating}
+                    language={state.language}
+                  />
+                </div>
+                <div className="absolute top-0 right-0 w-80 h-80 bg-violet-600/30 rounded-full -translate-y-40 translate-x-40 blur-[100px] pointer-events-none"></div>
+                <div className="absolute bottom-0 left-0 w-64 h-64 bg-violet-600/10 rounded-full translate-y-32 -translate-x-32 blur-[80px] pointer-events-none"></div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="w-full flex flex-col items-center py-12">
+            <CVPreview 
+              data={state.cvData} 
+              photo={state.photoUrl} 
+              template={state.selectedTemplate}
+              onTemplateChange={(t) => setState(prev => ({ ...prev, selectedTemplate: t }))}
+              language={state.language}
+              cvLanguage={state.cvLanguage}
+            />
+            <div className="mt-16 mb-40 text-center no-print">
+              <button 
+                onClick={() => setState(prev => ({ ...prev, cvData: null }))}
+                className="group flex items-center gap-3 text-slate-400 hover:text-violet-500 font-black uppercase text-xs tracking-widest transition-all px-8 py-4 bg-white/50 dark:bg-[#0d0b1a]/80 backdrop-blur-xl dark:border-violet-500/20 rounded-2xl shadow-sm border border-slate-100"
+              >
+                <ArrowLeft size={16} className="group-hover:-translate-x-1 transition-transform" />
+                {t.editData}
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};
+
+export default App;
